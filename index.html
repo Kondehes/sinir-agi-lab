@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Sinir Ağı Laboratuvarı — Backpropagation</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#050811">
+<style>
+:root{--bg:#050811;--card:#0c1222;--card2:#131c33;--line:#1f2e52;--txt:#eef4ff;--mut:#8399c2;--cyan:#22d3ee;--red:#f43f5e;--gold:#f59e0b;--ok:#22c55e}
+*{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{background:radial-gradient(circle at 50% 0%,#121c38 0%,#050811 62%);color:var(--txt);padding-bottom:32px;min-height:100vh}
+.top{position:sticky;top:0;z-index:20;background:rgba(5,8,17,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:10px 14px;display:flex;justify-content:space-between;align-items:center}
+.top h1{font-size:15px;font-weight:900;letter-spacing:.5px;color:var(--cyan)}
+.top p{font-size:10.5px;color:var(--mut)}
+.wrap{max-width:780px;margin:0 auto;padding:10px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.st{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px;text-align:center}
+.st .v{font-size:17px;font-weight:800}
+.st .l{font-size:10px;color:var(--mut);margin-top:2px}
+.stage-grid{display:grid;grid-template-columns:1fr;gap:10px;margin-bottom:10px}
+@media(min-width:640px){.stage-grid{grid-template-columns:1fr 1fr}}
+.box{background:#03060e;border:1px solid var(--line);border-radius:14px;padding:8px;display:flex;flex-direction:column;align-items:center}
+.box-head{width:100%;display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700;color:var(--mut);margin-bottom:6px;padding:0 2px}
+canvas#field{width:100%;max-width:340px;aspect-ratio:1/1;border-radius:10px;border:1px solid var(--line);cursor:crosshair;touch-action:none}
+canvas#net{width:100%;height:240px;display:block}
+canvas#lossChart{width:100%;height:74px;display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.card h2{font-size:12px;color:var(--cyan);text-transform:uppercase;letter-spacing:.6px;margin-bottom:9px;display:flex;justify-content:space-between;align-items:center}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.btn{border:none;border-radius:9px;padding:9px 8px;font-size:12px;font-weight:800;cursor:pointer;background:var(--card2);color:var(--txt);border:1px solid var(--line);transition:.15s}
+.btn:active{transform:scale(.96)}
+.btn.active{border-color:var(--cyan);background:rgba(34,211,238,.18);color:var(--cyan)}
+.btn-ok{background:var(--ok);color:#042410;border-color:var(--ok)}
+.btn-gold{background:var(--gold);color:#070b14;border-color:var(--gold)}
+.btn-red{background:rgba(244,63,94,.2);color:#fb7185;border-color:var(--red)}
+.btn-sm{padding:6px 9px;font-size:11px}
+select{width:100%;background:#080d1a;border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:8px;font-size:12px;outline:none}
+.sl-row{margin-bottom:9px}
+.sl-head{display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:3px}
+.sl-head span{color:var(--mut)}
+input[type="range"]{width:100%;accent-color:var(--cyan)}
+.small{font-size:11px;color:var(--mut)}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div>
+    <h1>🎯 SİNİR AĞI LABORATUVARI</h1>
+    <p>Gerçek Backpropagation + Adam Optimizasyonu</p>
+  </div>
+  <div style="display:flex;gap:6px">
+    <button class="btn btn-ok btn-sm" id="btnRun" onclick="egitimToggle()">▶ Eğit</button>
+    <button class="btn btn-sm" onclick="agiSifirla()">↺ Sıfırla</button>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="stats">
+    <div class="st"><div class="v" id="stEpoch">0</div><div class="l">Epoch</div></div>
+    <div class="st"><div class="v" style="color:var(--gold)" id="stLoss">0.693</div><div class="l">Hata (Loss)</div></div>
+    <div class="st"><div class="v" style="color:var(--ok)" id="stAcc">%50</div><div class="l">Doğruluk</div></div>
+  </div>
+
+  <div class="stage-grid">
+    <div class="box">
+      <div class="box-head">
+        <span style="color:var(--cyan)">🗺️ KARAR SINIRI (Dokunarak Nokta Ekle)</span>
+        <span id="ptCount">0 nokta</span>
+      </div>
+      <canvas id="field" width="320" height="320"></canvas>
+      <div class="grid3" style="width:100%;max-width:340px;margin-top:8px">
+        <button class="btn active btn-sm" id="cl-1" onclick="sinifSec(1,this)">🔵 Sınıf 1</button>
+        <button class="btn btn-sm" id="cl-0" onclick="sinifSec(0,this)">🔴 Sınıf 0</button>
+        <button class="btn btn-red btn-sm" onclick="noktaTemizle()">🗑️ Temizle</button>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="box-head">
+        <span style="color:var(--cyan)">🕸️ CANLI SİNAPS AĞIRLIKLARI</span>
+        <span id="archLbl">2 → 6 → 6 → 1</span>
+      </div>
+      <canvas id="net"></canvas>
+      <div class="box-head" style="margin-top:6px;margin-bottom:2px">
+        <span style="color:var(--gold)">📉 CANLI LOSS EĞRİSİ</span>
+        <span class="small">Mavi: +W • Kızıl: -W</span>
+      </div>
+      <canvas id="lossChart"></canvas>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>📊 Hazır Zorlu Veri Setleri</h2>
+    <div class="grid4">
+      <button class="btn active" id="ds-spiral" onclick="veriYukle('spiral',this)">🌀 Spiral</button>
+      <button class="btn" id="ds-xor" onclick="veriYukle('xor',this)">✖️ XOR</button>
+      <button class="btn" id="ds-circle" onclick="veriYukle('circle',this)">⭕ Halka</button>
+      <button class="btn" id="ds-gauss" onclick="veriYukle('gauss',this)">🫧 Küme</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>🧠 Ağ Mimarisi & Hiperparametreler</h2>
+    <div class="grid2" style="margin-bottom:10px">
+      <div class="sl-row" style="margin-bottom:0">
+        <div class="sl-head"><span>Gizli Katman</span><b id="vLayers">2</b></div>
+        <input id="slLayers" type="range" min="1" max="3" step="1" value="2" oninput="mimariDegis()">
+      </div>
+      <div class="sl-row" style="margin-bottom:0">
+        <div class="sl-head"><span>Katman Başı Nöron</span><b id="vNeurons">6</b></div>
+        <input id="slNeurons" type="range" min="2" max="8" step="1" value="6" oninput="mimariDegis()">
+      </div>
+    </div>
+    <div class="grid2">
+      <div>
+        <div class="small" style="margin-bottom:4px">Aktivasyon Fonksiyonu</div>
+        <select id="selAct" onchange="mimariDegis()">
+          <option value="tanh" selected>Tanh (Pürüzsüz & Güçlü)</option>
+          <option value="relu">ReLU (Keskin Hatlar)</option>
+          <option value="sigmoid">Sigmoid (Klasik)</option>
+        </select>
+      </div>
+      <div>
+        <div class="small" style="margin-bottom:4px">Öğrenme Oranı (LR)</div>
+        <select id="selLr" onchange="lr = parseFloat(this.value)">
+          <option value="0.005">0.005 (Yavaş / Hassas)</option>
+          <option value="0.015">0.015 (Dengeli)</option>
+          <option value="0.03" selected>0.03 (Hızlı)</option>
+          <option value="0.06">0.06 (Agresif)</option>
+        </select>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const fCv = document.getElementById("field");
+const fCtx = fCv.getContext("2d");
+const nCv = document.getElementById("net");
+const nCtx = nCv.getContext("2d");
+const lCv = document.getElementById("lossChart");
+const lCtx = lCv.getContext("2d");
+
+// Karar siniri icin hizli kucuk grid canvas (48x48)
+const GRID = 48;
+const gridCv = document.createElement("canvas");
+gridCv.width = GRID; gridCv.height = GRID;
+const gridCtx = gridCv.getContext("2d");
+const gridImg = gridCtx.createImageData(GRID, GRID);
+
+let points = [];
+let drawClass = 1;
+let running = false;
+let epoch = 0;
+let lr = 0.03;
+let actType = "tanh";
+let lossHist = [];
+
+// Sinir Agi + Adam durumlari
+let sizes = [2, 6, 6, 1];
+let W = [], B = [], mW = [], vW = [], mB = [], vB = [];
+let adamT = 0;
+
+function randn() {
+  let u = 0, v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+}
+
+function act(z) {
+  if (actType === "relu") return z > 0 ? z : 0.01 * z; // Leaky ReLU (olu noron onleyici)
+  if (actType === "sigmoid") return 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, z))));
+  return Math.tanh(z);
+}
+function dact(z, a) {
+  if (actType === "relu") return z > 0 ? 1 : 0.01;
+  if (actType === "sigmoid") return a * (1 - a);
+  return 1 - a * a;
+}
+function sigmoid(z) {
+  return 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, z))));
+}
+
+function initNet() {
+  const L = parseInt(document.getElementById("slLayers").value, 10);
+  const N = parseInt(document.getElementById("slNeurons").value, 10);
+  actType = document.getElementById("selAct").value;
+  document.getElementById("vLayers").innerText = L;
+  document.getElementById("vNeurons").innerText = N;
+
+  sizes = [2];
+  for (let i = 0; i < L; i++) sizes.push(N);
+  sizes.push(1);
+  document.getElementById("archLbl").innerText = sizes.join(" → ");
+
+  W = []; B = []; mW = []; vW = []; mB = []; vB = [];
+  adamT = 0; epoch = 0; lossHist = [];
+
+  for (let l = 0; l < sizes.length - 1; l++) {
+    const fanIn = sizes[l], fanOut = sizes[l+1];
+    const scale = Math.sqrt(2 / (fanIn + fanOut)) * (actType === "relu" ? 1.4 : 1.15);
+    const wl = [], mwl = [], vwl = [];
+    for (let j = 0; j < fanOut; j++) {
+      const row = [], mr = [], vr = [];
+      for (let i = 0; i < fanIn; i++) {
+        row.push(randn() * scale); mr.push(0); vr.push(0);
+      }
+      wl.push(row); mwl.push(mr); vwl.push(vr);
+    }
+    W.push(wl); mW.push(mwl); vW.push(vwl);
+    B.push(new Array(fanOut).fill(0));
+    mB.push(new Array(fanOut).fill(0));
+    vB.push(new Array(fanOut).fill(0));
+  }
+  renderAll();
+}
+
+function forward(x1, x2) {
+  const As = [[x1, x2]];
+  const Zs = [];
+  for (let l = 0; l < W.length; l++) {
+    const prev = As[l];
+    const wl = W[l], bl = B[l];
+    const zl = new Array(wl.length);
+    const al = new Array(wl.length);
+    const isOut = (l === W.length - 1);
+    for (let j = 0; j < wl.length; j++) {
+      let s = bl[j];
+      const row = wl[j];
+      for (let i = 0; i < prev.length; i++) s += row[i] * prev[i];
+      zl[j] = s;
+      al[j] = isOut ? sigmoid(s) : act(s);
+    }
+    Zs.push(zl);
+    As.push(al);
+  }
+  return { As, Zs, out: As[As.length - 1][0] };
+}
+
+function trainStep() {
+  if (!points.length) return;
+  const numL = W.length;
+  const gW = W.map(wl => wl.map(r => new Array(r.length).fill(0)));
+  const gB = B.map(bl => new Array(bl.length).fill(0));
+
+  let totalLoss = 0, correct = 0;
+
+  for (let p = 0; p < points.length; p++) {
+    const pt = points[p];
+    const { As, Zs, out } = forward(pt.x, pt.y);
+    const y = pt.c;
+    const eps = 1e-7;
+    totalLoss += -(y * Math.log(out + eps) + (1 - y) * Math.log(1 - out + eps));
+    if ((out >= 0.5 ? 1 : 0) === y) correct++;
+
+    // Backprop: cikis deltasi (BCE + Sigmoid => out - y)
+    let delta = [out - y];
+    for (let l = numL - 1; l >= 0; l--) {
+      const aPrev = As[l];
+      const wl = W[l];
+      const nextDelta = l > 0 ? new Array(sizes[l]).fill(0) : null;
+
+      for (let j = 0; j < delta.length; j++) {
+        const dj = delta[j];
+        gB[l][j] += dj;
+        for (let i = 0; i < aPrev.length; i++) {
+          gW[l][j][i] += dj * aPrev[i];
+          if (nextDelta) nextDelta[i] += wl[j][i] * dj;
+        }
+      }
+      if (nextDelta) {
+        const zPrev = Zs[l - 1];
+        for (let i = 0; i < nextDelta.length; i++) {
+          nextDelta[i] *= dact(zPrev[i], aPrev[i]);
+        }
+        delta = nextDelta;
+      }
+    }
+  }
+
+  // Adam guncellemesi
+  adamT++;
+  const invN = 1 / points.length;
+  const b1 = 0.9, b2 = 0.999, eps = 1e-8;
+  const b1c = 1 - Math.pow(b1, adamT);
+  const b2c = 1 - Math.pow(b2, adamT);
+
+  for (let l = 0; l < numL; l++) {
+    for (let j = 0; j < W[l].length; j++) {
+      const gb = gB[l][j] * invN;
+      mB[l][j] = b1 * mB[l][j] + (1 - b1) * gb;
+      vB[l][j] = b2 * vB[l][j] + (1 - b2) * gb * gb;
+      B[l][j] -= lr * (mB[l][j] / b1c) / (Math.sqrt(vB[l][j] / b2c) + eps);
+
+      for (let i = 0; i < W[l][j].length; i++) {
+        const gw = gW[l][j][i] * invN + 0.0005 * W[l][j][i]; // hafif L2
+        mW[l][j][i] = b1 * mW[l][j][i] + (1 - b1) * gw;
+        vW[l][j][i] = b2 * vW[l][j][i] + (1 - b2) * gw * gw;
+        W[l][j][i] -= lr * (mW[l][j][i] / b1c) / (Math.sqrt(vW[l][j][i] / b2c) + eps);
+      }
+    }
+  }
+
+  epoch++;
+  const avgLoss = totalLoss * invN;
+  const acc = Math.round((correct / points.length) * 100);
+  lossHist.push(avgLoss);
+  if (lossHist.length > 180) lossHist.shift();
+
+  document.getElementById("stEpoch").innerText = epoch;
+  document.getElementById("stLoss").innerText = avgLoss.toFixed(3);
+  document.getElementById("stAcc").innerText = "%" + acc;
+}
+
+function drawField() {
+  const data = gridImg.data;
+  for (let gy = 0; gy < GRID; gy++) {
+    const y = 1 - (gy / (GRID - 1)) * 2;
+    for (let gx = 0; gx < GRID; gx++) {
+      const x = (gx / (GRID - 1)) * 2 - 1;
+      const p = forward(x, y).out;
+      // p=0 (kizil #f43f5e) -> p=0.5 (koyu #0b1224) -> p=1 (cyan #22d3ee)
+      let r, g, b;
+      if (p >= 0.5) {
+        const t = (p - 0.5) * 2;
+        r = 11 + (34 - 11) * t * 0.7;
+        g = 18 + (211 - 18) * t * 0.65;
+        b = 36 + (238 - 36) * t * 0.72;
+      } else {
+        const t = (0.5 - p) * 2;
+        r = 11 + (244 - 11) * t * 0.72;
+        g = 18 + (63 - 18) * t * 0.45;
+        b = 36 + (94 - 36) * t * 0.55;
+      }
+      const idx = (gy * GRID + gx) * 4;
+      data[idx] = r; data[idx+1] = g; data[idx+2] = b; data[idx+3] = 255;
+    }
+  }
+  gridCtx.putImageData(gridImg, 0, 0);
+  fCtx.imageSmoothingEnabled = true;
+  fCtx.drawImage(gridCv, 0, 0, fCv.width, fCv.height);
+
+  // Eksen cizgileri
+  fCtx.strokeStyle = "rgba(255,255,255,0.08)";
+  fCtx.lineWidth = 1;
+  fCtx.beginPath();
+  fCtx.moveTo(fCv.width/2, 0); fCtx.lineTo(fCv.width/2, fCv.height);
+  fCtx.moveTo(0, fCv.height/2); fCtx.lineTo(fCv.width, fCv.height/2);
+  fCtx.stroke();
+
+  // Veri noktalari
+  for (const pt of points) {
+    const px = ((pt.x + 1) / 2) * fCv.width;
+    const py = ((1 - pt.y) / 2) * fCv.height;
+    fCtx.beginPath();
+    fCtx.arc(px, py, 5.2, 0, Math.PI * 2);
+    fCtx.fillStyle = pt.c === 1 ? "#38bdf8" : "#fb7185";
+    fCtx.fill();
+    fCtx.lineWidth = 1.6;
+    fCtx.strokeStyle = "#ffffff";
+    fCtx.stroke();
+  }
+  document.getElementById("ptCount").innerText = points.length + " nokta";
+}
+
+function drawNet() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = nCv.clientWidth || 300, h = nCv.clientHeight || 240;
+  if (nCv.width !== w * dpr) { nCv.width = w * dpr; nCv.height = h * dpr; }
+  nCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  nCtx.clearRect(0, 0, w, h);
+
+  const layers = sizes.length;
+  const padX = 32, padY = 20;
+  const pos = [];
+
+  for (let l = 0; l < layers; l++) {
+    const x = padX + (l / (layers - 1)) * (w - padX * 2);
+    const cnt = sizes[l];
+    const col = [];
+    for (let i = 0; i < cnt; i++) {
+      const y = cnt === 1 ? h / 2 : padY + (i / (cnt - 1)) * (h - padY * 2);
+      col.push({ x, y });
+    }
+    pos.push(col);
+  }
+
+  // Sinaps baglantilari
+  for (let l = 0; l < W.length; l++) {
+    for (let j = 0; j < W[l].length; j++) {
+      for (let i = 0; i < W[l][j].length; i++) {
+        const val = W[l][j][i];
+        const mag = Math.min(1, Math.abs(val) / 2.8);
+        nCtx.beginPath();
+        nCtx.moveTo(pos[l][i].x, pos[l][i].y);
+        nCtx.lineTo(pos[l+1][j].x, pos[l+1][j].y);
+        nCtx.strokeStyle = val >= 0
+          ? `rgba(34,211,238,${0.12 + mag * 0.82})`
+          : `rgba(244,63,94,${0.12 + mag * 0.82})`;
+        nCtx.lineWidth = 0.6 + mag * 2.8;
+        nCtx.stroke();
+      }
+    }
+  }
+
+  // Noron dugumleri
+  for (let l = 0; l < layers; l++) {
+    for (let i = 0; i < pos[l].length; i++) {
+      const p = pos[l][i];
+      nCtx.beginPath();
+      nCtx.arc(p.x, p.y, l === 0 || l === layers - 1 ? 8 : 6.5, 0, Math.PI * 2);
+      nCtx.fillStyle = "#0b1224";
+      nCtx.fill();
+      nCtx.lineWidth = 2;
+      nCtx.strokeStyle = l === 0 ? "#f59e0b" : (l === layers - 1 ? "#22c55e" : "#38bdf8");
+      nCtx.stroke();
+    }
+  }
+}
+
+function drawLoss() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = lCv.clientWidth || 300, h = lCv.clientHeight || 74;
+  if (lCv.width !== w * dpr) { lCv.width = w * dpr; lCv.height = h * dpr; }
+  lCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  lCtx.clearRect(0, 0, w, h);
+
+  lCtx.strokeStyle = "rgba(31,46,82,0.7)";
+  lCtx.beginPath(); lCtx.moveTo(0, h - 1); lCtx.lineTo(w, h - 1); lCtx.stroke();
+  if (lossHist.length < 2) return;
+
+  const mx = Math.max(0.75, ...lossHist);
+  lCtx.beginPath();
+  for (let i = 0; i < lossHist.length; i++) {
+    const x = (i / (lossHist.length - 1)) * w;
+    const y = h - 6 - (lossHist[i] / mx) * (h - 12);
+    i === 0 ? lCtx.moveTo(x, y) : lCtx.lineTo(x, y);
+  }
+  lCtx.strokeStyle = "#f59e0b";
+  lCtx.lineWidth = 2;
+  lCtx.stroke();
+}
+
+function renderAll() {
+  drawField();
+  drawNet();
+  drawLoss();
+}
+
+function veriYukle(tip, btn) {
+  ["ds-spiral","ds-xor","ds-circle","ds-gauss"].forEach(id => document.getElementById(id).classList.remove("active"));
+  if (btn) btn.classList.add("active");
+  points = [];
+  if (tip === "spiral") {
+    const n = 55;
+    for (let i = 0; i < n; i++) {
+      const r = (i / n) * 0.85;
+      const t = (1.75 * i / n) * 2 * Math.PI + (Math.random() - 0.5) * 0.16;
+      points.push({ x: r * Math.sin(t), y: r * Math.cos(t), c: 1 });
+      points.push({ x: r * Math.sin(t + Math.PI), y: r * Math.cos(t + Math.PI), c: 0 });
+    }
+  } else if (tip === "xor") {
+    for (let i = 0; i < 110; i++) {
+      const x = (Math.random() * 1.7) - 0.85;
+      const y = (Math.random() * 1.7) - 0.85;
+      if (Math.abs(x) < 0.12 || Math.abs(y) < 0.12) continue;
+      points.push({ x, y, c: (x * y > 0) ? 1 : 0 });
+    }
+  } else if (tip === "circle") {
+    for (let i = 0; i < 60; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r1 = Math.random() * 0.42;
+      points.push({ x: Math.cos(a) * r1, y: Math.sin(a) * r1, c: 1 });
+      const r2 = 0.62 + Math.random() * 0.28;
+      points.push({ x: Math.cos(a) * r2, y: Math.sin(a) * r2, c: 0 });
+    }
+  } else {
+    for (let i = 0; i < 55; i++) {
+      points.push({ x: 0.42 + randn() * 0.22, y: 0.42 + randn() * 0.22, c: 1 });
+      points.push({ x: -0.42 + randn() * 0.22, y: -0.42 + randn() * 0.22, c: 0 });
+    }
+  }
+  initNet();
+}
+
+function sinifSec(c, btn) {
+  drawClass = c;
+  document.getElementById("cl-1").classList.remove("active");
+  document.getElementById("cl-0").classList.remove("active");
+  btn.classList.add("active");
+}
+
+function noktaTemizle() {
+  points = [];
+  initNet();
+}
+
+function mimariDegis() {
+  initNet();
+}
+
+function agiSifirla() {
+  initNet();
+}
+
+function egitimToggle() {
+  running = !running;
+  const b = document.getElementById("btnRun");
+  b.innerText = running ? "⏸ Duraklat" : "▶ Eğit";
+  b.className = running ? "btn btn-gold btn-sm" : "btn btn-ok btn-sm";
+}
+
+fCv.addEventListener("pointerdown", e => {
+  const r = fCv.getBoundingClientRect();
+  const x = ((e.clientX - r.left) / r.width) * 2 - 1;
+  const y = 1 - ((e.clientY - r.top) / r.height) * 2;
+  points.push({ x: Math.max(-0.98, Math.min(0.98, x)), y: Math.max(-0.98, Math.min(0.98, y)), c: drawClass });
+  drawField();
+});
+
+function loop() {
+  if (running) {
+    for (let k = 0; k < 4; k++) trainStep();
+    renderAll();
+  }
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener("resize", renderAll);
+veriYukle("spiral", document.getElementById("ds-spiral"));
+loop();
+</script>
+</body>
+</html>
