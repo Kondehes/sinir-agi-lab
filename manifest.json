@@ -1,0 +1,8 @@
+{
+  "name": "Sinir Ağı Laboratuvarı",
+  "short_name": "Sinir Ağı",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#050811",
+  "theme_color": "#050811"
+}
