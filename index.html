@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Not Defteri Pro</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif;
+      background: #1e1e2e; color: #fff; overflow: hidden; display: flex; flex-direction: column; height: 100vh;
+    }
+    /* Üst Araç Çubuğu */
+    .toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px;
+      background: #252538; border-bottom: 1px solid #3a3a52; z-index: 10;
+    }
+    .tool-btn {
+      background: #32324a; color: #e2e8f0; border: 1px solid #474766; border-radius: 8px;
+      padding: 6px 10px; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 4px;
+    }
+    .tool-btn.active { background: #4f46e5; border-color: #818cf8; color: #fff; }
+    .tool-btn.danger { background: #7f1d1d; border-color: #991b1b; }
+    .sep { width: 1px; height: 24px; background: #474766; margin: 0 2px; }
+    input[type="color"] { width: 28px; height: 28px; border: none; background: none; cursor: pointer; padding: 0; }
+    input[type="range"] { width: 65px; }
+    select {
+      background: #32324a; color: #fff; border: 1px solid #474766; border-radius: 6px; padding: 5px; font-size: 12px;
+    }
+    /* Çalışma Alanı */
+    .workspace {
+      position: relative; flex: 1; background: #f8fafc; overflow: hidden; touch-action: none;
+    }
+    canvas {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block;
+    }
+    #tapeLayer {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;
+    }
+    .tape {
+      position: absolute; background: #eab308; border: 2px dashed #ca8a04; border-radius: 4px;
+      opacity: 0.96; pointer-events: auto; cursor: pointer; display: flex; align-items: center;
+      justify-content: center; color: #713f12; font-weight: bold; font-size: 12px; transition: opacity 0.2s;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+    }
+    .tape.revealed {
+      opacity: 0.18; background: #fef08a; border-style: solid;
+    }
+    .tape-delete {
+      position: absolute; top: -10px; right: -10px; background: #ef4444; color: #fff;
+      width: 20px; height: 20px; border-radius: 50%; font-size: 12px; display: none;
+      align-items: center; justify-content: center; border: none; cursor: pointer;
+    }
+    .tape.show-del .tape-delete { display: flex; }
+  </style>
+</head>
+<body>
+
+  <div class="toolbar">
+    <button class="tool-btn active" data-tool="pen">✏️ Kalem</button>
+    <button class="tool-btn" data-tool="highlighter">🖍️ Fosfor</button>
+    <button class="tool-btn" data-tool="eraser">🧽 Silgi</button>
+    <div class="sep"></div>
+    <button class="tool-btn" data-tool="tape" title="Sürükleyerek üstünü kapat">🩹 Bant Çiz</button>
+    <button class="tool-btn" data-tool="toggleTape" title="Bantlara dokunarak aç/kapat">👁️ Bant Aç/Kapa</button>
+    <div class="sep"></div>
+    <input type="color" id="colorPicker" value="#1e293b" title="Renk" />
+    <input type="range" id="sizeSlider" min="1" max="24" value="3" title="Kalınlık" />
+    <select id="bgSelect" title="Kağıt">
+      <option value="lined">Çizgili</option>
+      <option value="grid">Kareli</option>
+      <option value="blank">Düz</option>
+    </select>
+    <div class="sep"></div>
+    <button class="tool-btn" id="undoBtn">↩️</button>
+    <button class="tool-btn" id="clearTapesBtn">🩹 Tüm Bantları Aç</button>
+    <button class="tool-btn" id="savePngBtn">💾 PNG</button>
+    <button class="tool-btn danger" id="clearBtn">🗑️</button>
+  </div>
+
+  <div class="workspace" id="workspace">
+    <canvas id="bgCanvas"></canvas>
+    <canvas id="drawCanvas"></canvas>
+    <div id="tapeLayer"></div>
+  </div>
+
+  <script>
+    const workspace = document.getElementById('workspace');
+    const bgCanvas = document.getElementById('bgCanvas');
+    const drawCanvas = document.getElementById('drawCanvas');
+    const bgCtx = bgCanvas.getContext('2d');
+    const ctx = drawCanvas.getContext('2d');
+    const tapeLayer = document.getElementById('tapeLayer');
+
+    let tool = 'pen';
+    let color = '#1e293b';
+    let size = 3;
+    let isDrawing = false;
+    let lastX = 0, lastY = 0;
+    let history = [];
+    let tapes = [];
+    let currentTapeEl = null;
+    let tapeStartX = 0, tapeStartY = 0;
+
+    function resize() {
+      const rect = workspace.getBoundingClientRect();
+      const snapshot = drawCanvas.toDataURL();
+      bgCanvas.width = drawCanvas.width = rect.width;
+      bgCanvas.height = drawCanvas.height = rect.height;
+      drawBackground();
+      const img = new Image();
+      img.onload = () => ctx.drawImage(img, 0, 0);
+      img.src = snapshot;
+    }
+
+    function drawBackground() {
+      const type = document.getElementById('bgSelect').value;
+      const w = bgCanvas.width, h = bgCanvas.height;
+      bgCtx.fillStyle = '#ffffff';
+      bgCtx.fillRect(0, 0, w, h);
+      bgCtx.strokeStyle = '#e2e8f0';
+      bgCtx.lineWidth = 1;
+
+      if (type === 'lined') {
+        for (let y = 32; y < h; y += 32) {
+          bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(w, y); bgCtx.stroke();
+        }
+      } else if (type === 'grid') {
+        for (let x = 28; x < w; x += 28) {
+          bgCtx.beginPath(); bgCtx.moveTo(x, 0); bgCtx.lineTo(x, h); bgCtx.stroke();
+        }
+        for (let y = 28; y < h; y += 28) {
+          bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(w, y); bgCtx.stroke();
+        }
+      }
+    }
+
+    function saveState() {
+      history.push(drawCanvas.toDataURL());
+      if (history.length > 25) history.shift();
+      localStorage.setItem('not_pro_canvas', drawCanvas.toDataURL());
+      localStorage.setItem('not_pro_tapes', JSON.stringify(tapes));
+      localStorage.setItem('not_pro_bg', document.getElementById('bgSelect').value);
+    }
+
+    function loadState() {
+      const savedBg = localStorage.getItem('not_pro_bg');
+      if (savedBg) document.getElementById('bgSelect').value = savedBg;
+      drawBackground();
+
+      const savedCanvas = localStorage.getItem('not_pro_canvas');
+      if (savedCanvas) {
+        const img = new Image();
+        img.onload = () => ctx.drawImage(img, 0, 0);
+        img.src = savedCanvas;
+      }
+
+      const savedTapes = localStorage.getItem('not_pro_tapes');
+      if (savedTapes) {
+        tapes = JSON.parse(savedTapes);
+        renderTapes();
+      }
+    }
+
+    function renderTapes() {
+      tapeLayer.innerHTML = '';
+      tapes.forEach((t, idx) => {
+        const el = document.createElement('div');
+        el.className = 'tape' + (t.revealed ? ' revealed' : '') + (tool === 'eraser' ? ' show-del' : '');
+        el.style.left = t.x + 'px';
+        el.style.top = t.y + 'px';
+        el.style.width = t.w + 'px';
+        el.style.height = t.h + 'px';
+        el.style.pointerEvents = (tool === 'toggleTape' || tool === 'eraser') ? 'auto' : 'none';
+        el.innerHTML = t.revealed ? '' : '<span>?</span>';
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'tape-delete';
+        delBtn.textContent = '×';
+        delBtn.onclick = (e) => {
+          e.stopPropagation();
+          tapes.splice(idx, 1);
+          renderTapes();
+          saveState();
+        };
+        el.appendChild(delBtn);
+
+        el.onclick = (e) => {
+          if (tool === 'toggleTape') {
+            e.stopPropagation();
+            t.revealed = !t.revealed;
+            renderTapes();
+            saveState();
+          }
+        };
+        tapeLayer.appendChild(el);
+      });
+    }
+
+    // Araç seçimi
+    document.querySelectorAll('.tool-btn[data-tool]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tool-btn[data-tool]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        tool = btn.dataset.tool;
+        renderTapes();
+      });
+    });
+
+    document.getElementById('colorPicker').addEventListener('input', e => color = e.target.value);
+    document.getElementById('sizeSlider').addEventListener('input', e => size = parseInt(e.target.value));
+    document.getElementById('bgSelect').addEventListener('change', () => { drawBackground(); saveState(); });
+
+    // Çizim ve Bant Olayları
+    workspace.addEventListener('pointerdown', (e) => {
+      if (tool === 'toggleTape') return;
+      const rect = workspace.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+
+      if (tool === 'tape') {
+        isDrawing = true;
+        tapeStartX = x; tapeStartY = y;
+        currentTapeEl = document.createElement('div');
+        currentTapeEl.className = 'tape';
+        currentTapeEl.style.left = x + 'px';
+        currentTapeEl.style.top = y + 'px';
+        tapeLayer.appendChild(currentTapeEl);
+        return;
+      }
+
+      isDrawing = true;
+      lastX = x; lastY = y;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+    });
+
+    workspace.addEventListener('pointermove', (e) => {
+      if (!isDrawing) return;
+      const rect = workspace.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+
+      if (tool === 'tape' && currentTapeEl) {
+        currentTapeEl.style.left = Math.min(tapeStartX, x) + 'px';
+        currentTapeEl.style.top = Math.min(tapeStartY, y) + 'px';
+        currentTapeEl.style.width = Math.abs(x - tapeStartX) + 'px';
+        currentTapeEl.style.height = Math.abs(y - tapeStartY) + 'px';
+        return;
+      }
+
+      const pressure = e.pressure && e.pressure > 0 ? e.pressure : 0.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      if (tool === 'eraser') {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.lineWidth = size * 3;
+      } else if (tool === 'highlighter') {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.strokeStyle = color + '44';
+        ctx.lineWidth = size * 3.5;
+      } else {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(1, size * (0.5 + pressure));
+      }
+
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      lastX = x; lastY = y;
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (!isDrawing) return;
+      isDrawing = false;
+
+      if (tool === 'tape' && currentTapeEl) {
+        const w = parseFloat(currentTapeEl.style.width) || 0;
+        const h = parseFloat(currentTapeEl.style.height) || 0;
+        if (w > 10 && h > 10) {
+          tapes.push({
+            x: parseFloat(currentTapeEl.style.left),
+            y: parseFloat(currentTapeEl.style.top),
+            w, h, revealed: false
+          });
+        }
+        currentTapeEl = null;
+        renderTapes();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      saveState();
+    });
+
+    // Diğer Butonlar
+    document.getElementById('undoBtn').addEventListener('click', () => {
+      if (history.length < 2) return;
+      history.pop();
+      const prev = history[history.length - 1];
+      const img = new Image();
+      img.onload = () => {
+        ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+        ctx.drawImage(img, 0, 0);
+        localStorage.setItem('not_pro_canvas', prev);
+      };
+      img.src = prev;
+    });
+
+    document.getElementById('clearTapesBtn').addEventListener('click', () => {
+      const allOpen = tapes.every(t => t.revealed);
+      tapes.forEach(t => t.revealed = !allOpen);
+      renderTapes();
+      saveState();
+    });
+
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      if (!confirm('Sayfa ve bantlar temizlensin mi?')) return;
+      ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+      tapes = [];
+      renderTapes();
+      saveState();
+    });
+
+    document.getElementById('savePngBtn').addEventListener('click', () => {
+      const out = document.createElement('canvas');
+      out.width = bgCanvas.width; out.height = bgCanvas.height;
+      const octx = out.getContext('2d');
+      octx.drawImage(bgCanvas, 0, 0);
+      octx.drawImage(drawCanvas, 0, 0);
+      const a = document.createElement('a');
+      a.download = 'not-' + Date.now() + '.png';
+      a.href = out.toDataURL('image/png');
+      a.click();
+    });
+
+    window.addEventListener('resize', resize);
+    resize();
+    loadState();
+  </script>
+</body>
+</html>
